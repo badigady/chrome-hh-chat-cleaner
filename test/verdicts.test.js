@@ -237,6 +237,405 @@ test('сообщение о покидании согласует число', (
   assert.strictEqual(V.leftMessage(21), 'Покинуто 21 чат');
 });
 
+/* ── VRD-01: незнакомая форма archived не обнуляет уверенность по чату ── */
+
+// синтетика вида ответа: чат с двумя вакансиями, у первой форма значения
+// archived, которой на живых данных не наблюдалось
+function vacWithArchivedShape(shape) {
+  return Object.assign({}, FX.resources.vacancies['700000004'], { archived: shape });
+}
+
+function itemWithVacancies(vacKeys) {
+  return {
+    id: 'W', type: 'NEGOTIATION', currentParticipantId: '10000001',
+    resources: { VACANCY: vacKeys },
+    operations: { allowed: ['LEAVE_CHAT'] },
+  };
+}
+
+console.log('\nпризнак 2 — незнакомая форма не слепит остальные вакансии');
+
+test('незнакомая форма первой вакансии не мешает увидеть архив у второй', () => {
+  const resources = {
+    vacancies: {
+      '997': vacWithArchivedShape(true),
+      '700000003': FX.resources.vacancies['700000003'],
+    },
+  };
+  assert.deepStrictEqual(
+    V.listReasons(itemWithVacancies(['997', '700000003']), resources),
+    ['вакансия в архиве'], 'порядок unknown → known ослепил чат');
+  assert.deepStrictEqual(
+    V.listReasons(itemWithVacancies(['700000003', '997']), resources),
+    ['вакансия в архиве'], 'порядок known → unknown ослепил чат');
+});
+
+test('две незнакомые формы archived — по-прежнему «не уверен»', () => {
+  const resources = {
+    vacancies: { '996': vacWithArchivedShape(true), '997': vacWithArchivedShape('да') },
+  };
+  assert.deepStrictEqual(V.listReasons(itemWithVacancies(['996', '997']), resources), []);
+});
+
+/* ── VRD-02: мусорный id не должен доходить до POST ──────────────────── */
+
+function negotiation(extra) {
+  return Object.assign({ type: 'NEGOTIATION', operations: { allowed: ['LEAVE_CHAT'] } }, extra);
+}
+
+console.log('\nid элемента списка');
+
+test('id нет / null / пустая строка / булев / объектный / бесконечный — записей нет', () => {
+  const bad = [
+    negotiation({}), negotiation({ id: null }), negotiation({ id: '' }),
+    negotiation({ id: true }), negotiation({ id: false }), negotiation({ id: {} }),
+    negotiation({ id: [] }), negotiation({ id: NaN }),
+    negotiation({ id: Infinity }), negotiation({ id: -Infinity }),
+  ];
+  assert.deepStrictEqual(V.buildChats(bad, FX.resources, info), [],
+    'запись с мусорным id дошла бы до POST /bulk/leave');
+});
+
+test('id:0 — валидный id, запись остаётся', () => {
+  const chats = V.buildChats([negotiation({ id: 0 })], {}, {});
+  assert.strictEqual(chats.length, 1, 'нулевой id отбракован');
+  assert.strictEqual(chats[0].id, '0');
+  assert.deepStrictEqual(chats[0].reasons, [], 'у новой записи reasons должен быть массивом');
+});
+
+test('числовые id из API проходят через String без потерь', () => {
+  assert.strictEqual(typeof FX.listItems['5000000001'].id, 'number',
+    'в фикстуре id обязан быть числом — это форма API');
+  const chats = V.buildChats([FX.listItems['5000000001']], FX.resources, info);
+  assert.strictEqual(chats[0].id, '5000000001');
+  assert.deepStrictEqual(chats[0].reasons, ['отказ']);
+  assert.strictEqual(chats[0].title, 'Должность A', 'displayInfo по числовому id не нашёлся');
+});
+
+/* ── VRD-03: canLeave только по массиву allowed ──────────────────────── */
+
+console.log('\nразрешение покидать');
+
+test('allowed не массив — false и без исключения', () => {
+  assert.doesNotThrow(() => {
+    assert.strictEqual(V.canLeave({ operations: { allowed: 'LEAVE_CHAT' } }), false,
+      'строка «LEAVE_CHAT» — не разрешение');
+    assert.strictEqual(V.canLeave({ operations: { allowed: 'FORBID_LEAVE_CHAT' } }), false,
+      'подстрока LEAVE_CHAT в другом имени — не разрешение');
+    assert.strictEqual(V.canLeave({ operations: { allowed: { 0: 'LEAVE_CHAT' } } }), false,
+      'объект вместо массива — не разрешение');
+    assert.strictEqual(V.canLeave({ operations: {} }), false);
+    assert.strictEqual(V.canLeave({}), false);
+    assert.strictEqual(V.canLeave(null), false);
+  });
+  assert.strictEqual(V.canLeave({ operations: { allowed: ['LEAVE_CHAT'] } }), true);
+  assert.strictEqual(V.canLeave({ operations: { allowed: [] } }), false);
+});
+
+/* ── VRD-04: ссылки на ресурсы — только массив ───────────────────────── */
+
+console.log('\nссылки на ресурсы');
+
+test('NEGOTIATION_TOPIC строкой — не перебираем по символам', () => {
+  // Синтетика вида ответа: ключ из одной буквы, на который наткнулся бы
+  // посимвольный перебор строки 'DISCARD' — старый код давал здесь «отказ».
+  const resources = { negotiation_topics: { 'D': { currentApplicantState: 'DISCARD' } } };
+  const item = {
+    id: 'S', type: 'NEGOTIATION',
+    resources: { NEGOTIATION_TOPIC: 'DISCARD', VACANCY: '700000003' },
+    operations: { allowed: ['LEAVE_CHAT'] },
+  };
+  assert.deepStrictEqual(V.listReasons(item, resources), [],
+    'строка перебралась по символам');
+  assert.deepStrictEqual(V.listReasons(item, FX.resources), []);
+});
+
+/* ── SEC-07: ключи из ответа сервера не портят словари ───────────────── */
+
+console.log('\nсловари накопителя');
+
+test('карты скана — без прототипа, и has() их читает', () => {
+  const scan = V.newScan();
+  assert.strictEqual(Object.getPrototypeOf(scan.resources.negotiation_topics), null);
+  assert.strictEqual(Object.getPrototypeOf(scan.resources.vacancies), null);
+  assert.strictEqual(Object.getPrototypeOf(scan.displayInfo), null);
+  V.accumulatePage(scan, {
+    resources: { vacancies: { '700000003': { archived: { '@hidden': false } } } },
+  });
+  assert.deepStrictEqual(V.listReasons(itemWithVacancies(['700000003']), scan.resources),
+    ['вакансия в архиве'], 'has() не увидел поле карты без прототипа');
+});
+
+test('служебные имена вместо id не дают ложных признаков', () => {
+  const scan = V.newScan();
+  V.accumulatePage(scan, { resources: { negotiation_topics: {}, vacancies: {} } });
+  const item = {
+    id: 'P', type: 'NEGOTIATION',
+    resources: {
+      NEGOTIATION_TOPIC: ['constructor', 'toString', 'prototype'],
+      VACANCY: ['constructor', 'hasOwnProperty'],
+    },
+    operations: { allowed: ['LEAVE_CHAT'] },
+  };
+  assert.deepStrictEqual(V.listReasons(item, scan.resources), []);
+});
+
+test('__proto__ в ресурсах страницы не попадает ни в скан, ни в Object.prototype', () => {
+  // Именно так выглядит разобранное тело ответа: __proto__ — собственное
+  // поле (JSON.parse создаёт его полем, а не установкой прототипа).
+  const page = JSON.parse('{"resources":{"negotiation_topics":{"__proto__":' +
+    '{"6000000009":{"currentApplicantState":"DISCARD"}}}},' +
+    '"chatsDisplayInfo":{"__proto__":{"5000000009":{"title":"Мусор"}}}}');
+  const scan = V.newScan();
+  V.accumulatePage(scan, page);
+
+  assert.deepStrictEqual(Object.keys(scan.resources.negotiation_topics), [],
+    '__proto__ просочился в карту тем');
+  assert.deepStrictEqual(Object.keys(scan.displayInfo), [],
+    '__proto__ просочился в displayInfo');
+  assert.strictEqual(Object.getPrototypeOf(scan.resources.negotiation_topics), null,
+    'карте тем поменяли прототип');
+
+  const item = {
+    id: '5000000009', type: 'NEGOTIATION',
+    resources: { NEGOTIATION_TOPIC: ['6000000009'] },
+    operations: { allowed: ['LEAVE_CHAT'] },
+  };
+  assert.deepStrictEqual(V.listReasons(item, scan.resources), [],
+    'признак родился из мусорного ключа');
+  assert.strictEqual(V.buildChats([item], scan.resources, scan.displayInfo)[0].title, null,
+    'заголовок подтянулся из мусорного прототипа');
+
+  // и главное — глобальный Object.prototype остался чист
+  assert.strictEqual({}.currentApplicantState, undefined);
+  assert.strictEqual({}.title, undefined);
+  assert.strictEqual(Object.getPrototypeOf({}), Object.prototype);
+});
+
+/* ── VRD-07: скан не алиасит объекты страницы ────────────────────────── */
+
+console.log('\nнакопитель не делит объекты со страницей');
+
+test('мутация объекта страницы после accumulatePage не меняет скан', () => {
+  const page = {
+    resources: {
+      negotiation_topics: { '6000000002': { currentApplicantState: 'DISCARD' } },
+      vacancies: { '700000003': { archived: { '@hidden': false } } },
+    },
+    chatsDisplayInfo: { '5000000002': { title: 'Первый', subtitle: 'Компания' } },
+  };
+  const scan = V.newScan();
+  V.accumulatePage(scan, page);
+
+  // «сервер» переписал свои объекты уже после накопления
+  page.resources.negotiation_topics['6000000002'].currentApplicantState = 'RESPONSE';
+  page.resources.vacancies['700000003'].archived = 'мусор';
+  page.chatsDisplayInfo['5000000002'].title = 'Подменён';
+
+  const chats = V.buildChats([{
+    id: '5000000002', type: 'NEGOTIATION',
+    resources: { NEGOTIATION_TOPIC: ['6000000002'], VACANCY: ['700000003'] },
+    operations: { allowed: ['LEAVE_CHAT'] },
+  }], scan.resources, scan.displayInfo);
+  assert.deepStrictEqual(chats[0].reasons.sort(), ['вакансия в архиве', 'отказ'],
+    'скан поехал за объектами страницы');
+  assert.strictEqual(chats[0].title, 'Первый');
+});
+
+/* ── ARCH-01/ARCH-03: parseListPage ──────────────────────────────────── */
+
+console.log('\nparseListPage — форма страницы списка');
+
+test('экспортов ровно десять, прежние девять на месте и в прежнем порядке', () => {
+  const expected = ['NO_CHATS_MESSAGE', 'plural', 'leftMessage', 'isNegotiation',
+    'listReasons', 'canLeave', 'buildChats', 'newScan', 'accumulatePage', 'parseListPage'];
+  assert.deepStrictEqual(Object.keys(V), expected);
+  expected.forEach(k => assert.ok(V[k], 'пустой экспорт ' + k));
+});
+
+test('мусор вместо ответа — отказ с причиной, и ничего не бросает', () => {
+  const garbage = [null, undefined, 0, 42, '', 'chats', true, [], [{ id: 1 }], function () {}];
+  garbage.forEach((bad) => {
+    let r;
+    assert.doesNotThrow(() => { r = V.parseListPage(bad); }, 'бросило на ' + String(bad));
+    assert.strictEqual(r.ok, false, 'не отказ на входе ' + String(bad));
+    assert.strictEqual(r.reason, 'not-object', 'причина не та на входе ' + String(bad));
+  });
+});
+
+test('нет chats или chats не объект — no-chats', () => {
+  [{}, { chats: null }, { chats: [] }, { chats: 'x' }, { chats: 5 }, { chats: true }]
+    .forEach((data) => {
+      const r = V.parseListPage(data);
+      assert.strictEqual(r.ok, false);
+      assert.strictEqual(r.reason, 'no-chats', JSON.stringify(data));
+    });
+});
+
+test('chats.items не массив — items-not-array', () => {
+  [{ chats: {} }, { chats: { items: null } }, { chats: { items: {} } },
+   { chats: { items: 'x' } }].forEach((data) => {
+    const r = V.parseListPage(data);
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(r.reason, 'items-not-array', JSON.stringify(data));
+  });
+});
+
+test('resources не объект или раздел не объект — resources-not-object', () => {
+  [{ chats: { items: [] }, resources: 'x' },
+   { chats: { items: [] }, resources: null },
+   { chats: { items: [] }, resources: [] },
+   { chats: { items: [] }, resources: { negotiation_topics: 'x' } },
+   { chats: { items: [] }, resources: { negotiation_topics: null } },
+   { chats: { items: [] }, resources: { vacancies: 7 } }].forEach((data) => {
+    const r = V.parseListPage(data);
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(r.reason, 'resources-not-object', JSON.stringify(data));
+  });
+  // пустой resources — не ошибка: просто ни одного раздела не было
+  const empty = V.parseListPage({ chats: { items: [] }, resources: {} });
+  assert.strictEqual(empty.ok, true, 'пустой resources отвергнут');
+  assert.strictEqual(empty.sections.vacancies, false);
+});
+
+test('chatsDisplayInfo не объект — display-not-object', () => {
+  [{ chats: { items: [] }, chatsDisplayInfo: 'x' },
+   { chats: { items: [] }, chatsDisplayInfo: [] },
+   { chats: { items: [] }, chatsDisplayInfo: 1 }].forEach((data) => {
+    const r = V.parseListPage(data);
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(r.reason, 'display-not-object', JSON.stringify(data));
+  });
+});
+
+test('валидный конверт: items, found и sections', () => {
+  const item = { id: 5000000001, type: 'NEGOTIATION' };
+  const r = V.parseListPage({
+    chats: { items: [item], found: 919 },
+    resources: { negotiation_topics: {}, vacancies: {} },
+    chatsDisplayInfo: {},
+  });
+  assert.strictEqual(r.ok, true, 'отказ: ' + r.reason);
+  assert.strictEqual(r.items.length, 1);
+  assert.strictEqual(r.items[0], item, 'items подменён');
+  assert.strictEqual(r.found, 919);
+  assert.strictEqual(r.sections.negotiation_topics, true);
+  assert.strictEqual(r.sections.vacancies, true);
+  assert.strictEqual(r.sections.chatsDisplayInfo, true);
+});
+
+test('found: не число → null, 0 остаётся нулём', () => {
+  const foundOf = (found, top) => V.parseListPage(Object.assign(
+    { chats: { items: [], found: found } },
+    top === undefined ? {} : { found: top })).found;
+  assert.strictEqual(foundOf('919'), null, 'строка — не число');
+  assert.strictEqual(foundOf(undefined), null, 'поля нет');
+  assert.strictEqual(foundOf(NaN), null, 'NaN — не число');
+  assert.strictEqual(foundOf(Infinity), null, 'бесконечность — не число');
+  assert.strictEqual(foundOf(0), 0, 'ноль — законное значение счётчика');
+  assert.strictEqual(foundOf(919), 919);
+  // допуск размещения: у части ответов счётчик лежит на верхнем уровне
+  assert.strictEqual(V.parseListPage({ chats: { items: [] }, found: 12 }).found, 12);
+});
+
+test('sections — что из разделов приходило на странице', () => {
+  const onlyVac = V.parseListPage({ chats: { items: [] }, resources: { vacancies: {} } });
+  assert.strictEqual(onlyVac.ok, true);
+  assert.strictEqual(onlyVac.sections.negotiation_topics, false);
+  assert.strictEqual(onlyVac.sections.vacancies, true);
+  assert.strictEqual(onlyVac.sections.chatsDisplayInfo, false);
+
+  const bare = V.parseListPage({ chats: { items: [] } });
+  assert.strictEqual(bare.ok, true, 'страница без ресурсов отвергнута');
+  assert.strictEqual(bare.sections.negotiation_topics, false);
+  assert.strictEqual(bare.sections.vacancies, false);
+  assert.strictEqual(bare.sections.chatsDisplayInfo, false);
+});
+
+test('round-trip: фикстурная страница проходит разбор и даёт те же вердикты', () => {
+  const r = V.parseListPage({
+    chats: { items: items, found: 7 },
+    resources: FX.resources,
+    chatsDisplayInfo: info,
+  });
+  assert.strictEqual(r.ok, true, 'фикстурная страница не разобралась: ' + r.reason);
+  assert.strictEqual(r.found, 7);
+  assert.strictEqual(r.sections.negotiation_topics, true);
+  const chats = V.buildChats(r.items, FX.resources, info);
+  assert.strictEqual(chats.length, 5, 'записей: ' + chats.length);
+  assert.strictEqual(chats.filter(c => c.reasons.length > 0).length, 3);
+});
+
+/* ── VRD-06 + устойчивость accumulatePage ────────────────────────────── */
+
+console.log('\naccumulatePage — устойчивость, идемпотентность, учёт разделов');
+
+test('страница null, undefined или мусор — не бросает, накопитель пуст', () => {
+  const scan = V.newScan();
+  assert.doesNotThrow(() => V.accumulatePage(scan, null));
+  assert.doesNotThrow(() => V.accumulatePage(scan, undefined));
+  assert.doesNotThrow(() => V.accumulatePage(scan, 'мусор'));
+  assert.doesNotThrow(() => V.accumulatePage(scan, []));
+  assert.deepStrictEqual(Object.keys(scan.resources.negotiation_topics), []);
+  assert.deepStrictEqual(Object.keys(scan.displayInfo), []);
+  assert.strictEqual(scan.sections.negotiation_topics, false);
+});
+
+test('повтор той же страницы идемпотентен', () => {
+  const page = {
+    resources: {
+      negotiation_topics: { '6000000001': { currentApplicantState: 'DISCARD' } },
+      vacancies: { '700000003': { archived: { '@hidden': false } } },
+    },
+    chatsDisplayInfo: { '5000000001': { title: 'Должность A' } },
+  };
+  const scan = V.newScan();
+  V.accumulatePage(scan, page);
+  const once = JSON.stringify([scan.resources, scan.displayInfo, scan.sections]);
+  V.accumulatePage(scan, page);
+  assert.strictEqual(JSON.stringify([scan.resources, scan.displayInfo, scan.sections]),
+    once, 'вторая та же страница изменила накопленное');
+});
+
+test('учёт разделов: флаг ставится один раз и не снимается', () => {
+  const scan = V.newScan();
+  assert.strictEqual(scan.sections.negotiation_topics, false);
+  V.accumulatePage(scan, { resources: { negotiation_topics: {} } });
+  assert.strictEqual(scan.sections.negotiation_topics, true);
+  assert.strictEqual(scan.sections.vacancies, false);
+  // страница вообще без resources — уже виденное не забывается
+  V.accumulatePage(scan, { chatsDisplayInfo: { '1': { title: 'Т' } } });
+  assert.strictEqual(scan.sections.negotiation_topics, true);
+  assert.strictEqual(scan.sections.chatsDisplayInfo, true);
+  assert.strictEqual(scan.sections.vacancies, false);
+});
+
+test('накопитель старого вида (без sections) не ломается', () => {
+  // обратная совместимость сигнатуры accumulatePage(scan, page)
+  const legacy = { resources: { negotiation_topics: {}, vacancies: {} }, displayInfo: {} };
+  assert.doesNotThrow(() => V.accumulatePage(legacy, {
+    resources: { negotiation_topics: { '6000000001': { currentApplicantState: 'DISCARD' } } },
+  }));
+  assert.strictEqual(legacy.sections.negotiation_topics, true);
+  assert.strictEqual(Object.keys(legacy.resources.negotiation_topics).length, 1);
+});
+
+/* ── VRD-08: расширенная матрица склонения ───────────────────────────── */
+
+console.log('\nсклонение — расширенная матрица');
+
+test('склонение: 0, 111, 112, 120, 121, 122', () => {
+  assert.strictEqual(V.plural(0, 'чат', 'чата', 'чатов'), 'чатов');
+  assert.strictEqual(V.plural(111, 'чат', 'чата', 'чатов'), 'чатов');
+  assert.strictEqual(V.plural(112, 'чат', 'чата', 'чатов'), 'чатов');
+  assert.strictEqual(V.plural(120, 'чат', 'чата', 'чатов'), 'чатов');
+  assert.strictEqual(V.plural(121, 'чат', 'чата', 'чатов'), 'чат');
+  assert.strictEqual(V.plural(122, 'чат', 'чата', 'чатов'), 'чата');
+  assert.strictEqual(V.leftMessage(0), 'Покинуто 0 чатов');
+  assert.strictEqual(V.leftMessage(111), 'Покинуто 111 чатов');
+  assert.strictEqual(V.leftMessage(121), 'Покинуто 121 чат');
+});
+
 console.log('\nитог');
 if (failed.length) {
   console.log(failed.length + ' провалено, ' + passed + ' пройдено\n');

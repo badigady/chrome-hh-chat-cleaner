@@ -8,14 +8,11 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "host_permissions": [
-    "*://*.hh.ru/*",
-    "https://chatik.hh.ru/*"
-  ],
+  "minimum_chrome_version": "111",
   "content_scripts": [
     {
       "matches": [
-        "*://*.hh.ru/*"
+        "https://*.hh.ru/*"
       ],
       "js": ["src/verdicts.js", "src/cleaner.js"],
       "run_at": "document_start",

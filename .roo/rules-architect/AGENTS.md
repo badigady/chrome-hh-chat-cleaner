@@ -15,7 +15,7 @@ Pure decision layer (`verdicts.js`) over list-response data + I/O layer (`cleane
 
 - `manifest.json` ↔ `cleaner.js`: content script must be `run_at: document_start` + `world: "MAIN"` (`manifest.json:16-23`). `document_start` is required so the XHR/fetch hooks beat the site's first list request; `world: MAIN` is required to touch the site's `XMLHttpRequest`/`fetch` at all. Change either and the extension silently dies.
 - `cleaner.js` ↔ `verdicts.js` order in `manifest.json` `content_scripts.js` (verdicts first): `cleaner.js` hard-aborts on missing `window.HhVerdicts`.
-- `verdicts.js` ↔ `types/global.d.ts`: the d.ts derives `HhVerdicts` from the UMD export of `verdicts.js` (`import type * as Verdicts from '../src/verdicts.js'`) precisely to avoid duplicating the API surface — rename a verdicts export and the type check fails there, by design.
+- `verdicts.js` ↔ `types/global.d.ts`: the d.ts declares an explicit hand-maintained duplicate — `interface HhVerdictsApi` (10 fields) — because tsc cannot derive exports from a UMD JS file (the old `import type * as Verdicts` collapsed to `any`); the contract is maintained manually, so any change to `window.HhVerdicts` must be edited in `types/global.d.ts` in sync with `src/verdicts.js`.
 - Chunk size 20, 700 ms inter-chunk pause: copied from the site's own bulk-leave behavior (`docs/bulk-leave.md` §5.1, §5.3: site also stops the whole loop on the first chunk error). Diverging risks server-side throttling and changes the failure semantics (unprocessed-vs-rejected counts).
 
 ## Deliberate decisions with bug history (don't "simplify")
@@ -31,4 +31,4 @@ Everything above works in browsers that honor `world: "MAIN"` (Chrome, Edge). Fi
 
 ## CIX context
 
-- `.roo/` is listed in `.cixignore` — the project rules (this file and the others in `.roo/`) are **not** part of the standard CIX context, along with `test/`, `README.md`, `manifest.json`, `icons/`. An agent receiving context through CIX does not see them; read them explicitly before touching architecture or rules.
+- `.cixignore` was deleted (`2a20909`): nothing hides `.roo/`, `test/`, `README.md`, `manifest.json` or `icons/` from tooling context any more — the project rules in `.roo/` are ordinary repo files, read them explicitly before touching architecture or rules.

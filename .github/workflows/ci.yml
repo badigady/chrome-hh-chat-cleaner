@@ -1,0 +1,35 @@
+# CI: два гейта репозитория (ARCH-05/SEC-13).
+# Секретов нет и быть не должно: у репозитория нет зависимостей и сети к hh.ru
+# для проверки — только node и tsc.
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  gates:
+    name: Тесты и типы
+    runs-on: ubuntu-latest
+    steps:
+      - name: Клонировать репозиторий
+        uses: actions/checkout@v4
+
+      - name: Установить Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # Самодельный harness без package.json — файл запускается напрямую
+      # (45 тестов, process.exit(1) на любом FAIL).
+      - name: Тесты (node test/verdicts.test.js)
+        run: node test/verdicts.test.js
+
+      # Пин = локальный tsc 7.0.2; тег typescript@7.0.2 проверен в npm
+      # (npm view typescript@7.0.2 version → 7.0.2,
+      # npx -y typescript@7.0.2 tsc --version → 7.0.2).
+      # Если тег когда-нибудь исчезнет — заменить на typescript@latest.
+      - name: Проверка типов (tsc -p jsconfig.json)
+        run: npx -y typescript@7.0.2 tsc -p jsconfig.json
