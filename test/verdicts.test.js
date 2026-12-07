@@ -6,9 +6,11 @@
  * Данные в фикстурах сняты с живого аккаунта 2026-10-09; форма ответа
  * перенесена дословно, а идентификаторы и названия вакансий/компаний
  * заменены на синтетические той же формы (реальные данные аккаунта в
- * публичный репозиторий не попадают). Синтетика появляется только там, где
- * помечена явно: это случаи, которых на том аккаунте не случилось, и
- * подобрать их можно лишь конструированием вида ответа, а не записью.
+ * публичный репозиторий не попадают). Форма 2026-12 (status.archived)
+ * сверена на живом аккаунте 2026-12-07 и добавлена синтетикой той же
+ * формы. Синтетика появляется только там, где помечена явно: это случаи,
+ * которых на том аккаунте не случилось, и подобрать их можно лишь
+ * конструированием вида ответа, а не записью.
  *
  * Расширение работает по двум признакам — отказ и вакансия в архиве — и
  * только по элементам списка с type === "NEGOTIATION". Оба правила здесь и
@@ -275,6 +277,56 @@ test('две незнакомые формы archived — по-прежнему 
     vacancies: { '996': vacWithArchivedShape(true), '997': vacWithArchivedShape('да') },
   };
   assert.deepStrictEqual(V.listReasons(itemWithVacancies(['996', '997']), resources), []);
+});
+
+/* ── форма 2026-12: status.archived === true ─────────────────────────── */
+
+console.log('\nпризнак 2 — форма 2026-12 (status.archived)');
+
+test('status.archived === true ловит архивный чат — форма 2026-12', () => {
+  // Живая сверка 2026-12-07: archived булев у всех 2177 вакансий;
+  // у архивного чата в шапке «Вакансия в архиве».
+  assert.deepStrictEqual(
+    V.listReasons(itemWithVacancies(['700000006']), FX.resources),
+    ['вакансия в архиве']);
+});
+
+test('status.archived === false — не архив', () => {
+  assert.deepStrictEqual(
+    V.listReasons(itemWithVacancies(['700000007']), FX.resources), []);
+});
+
+test('status.archived не булев — «не уверен», другие вакансии проверяются', () => {
+  const unknown = Object.assign({}, FX.resources.vacancies['700000007'], {
+    status: { archived: { '@hidden': true } },
+  });
+  const resources = {
+    vacancies: { '995': unknown, '700000006': FX.resources.vacancies['700000006'] },
+  };
+  assert.deepStrictEqual(V.listReasons(itemWithVacancies(['995']), resources), [],
+    'незнакомое значение стало признаком');
+  assert.deepStrictEqual(V.listReasons(itemWithVacancies(['995', '700000006']), resources),
+    ['вакансия в архиве'], 'незнакомая вакансия ослепила вторую');
+});
+
+test('status не объект — «не уверен», не бросает', () => {
+  const bad = Object.assign({}, FX.resources.vacancies['700000004'], {
+    status: 'archived',
+  });
+  assert.deepStrictEqual(
+    V.listReasons(itemWithVacancies(['994']), { vacancies: { '994': bad } }), []);
+});
+
+test('buildChats: чат с status.archived получает признак и допускает покидание', () => {
+  const item = {
+    id: 5000000008, type: 'NEGOTIATION', currentParticipantId: 10000001,
+    resources: { NEGOTIATION_TOPIC: [6000000003], VACANCY: [700000006] },
+    operations: { allowed: ['LEAVE_CHAT'] },
+  };
+  const chats = V.buildChats([item], FX.resources, {});
+  assert.strictEqual(chats.length, 1);
+  assert.deepStrictEqual(chats[0].reasons, ['вакансия в архиве']);
+  assert.strictEqual(chats[0].canLeave, true);
 });
 
 /* ── VRD-02: мусорный id не должен доходить до POST ──────────────────── */

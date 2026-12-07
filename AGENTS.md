@@ -5,7 +5,7 @@ This file provides guidance to agents when working with code in this repository.
 ## Commands
 
 - No package.json: there is nothing to install or build; the repo root **is** the extension. "Running" = chrome://extensions → "Load unpacked" (point at repo root) → open https://hh.ru/chat while logged in.
-- Only test gate: `node test/verdicts.test.js` from the repo root. It is a self-contained custom harness (`test(name, fn)` inline, plain `assert`, `process.exit(1)` on failure) — **not** `node --test`/mocha/jest, and it has no single-test filter; it always runs all 45 tests in the one file. To check one behavior in isolation, `node -e "const V=require('./src/verdicts.js'); ..."` against `test/fixtures/live.json`.
+- Only test gate: `node test/verdicts.test.js` from the repo root. It is a self-contained custom harness (`test(name, fn)` inline, plain `assert`, `process.exit(1)` on failure) — **not** `node --test`/mocha/jest, and it has no single-test filter; it always runs all 50 tests in the one file. To check one behavior in isolation, `node -e "const V=require('./src/verdicts.js'); ..."` against `test/fixtures/live.json`.
 - Only type/lint gate: `tsc -p jsconfig.json` (noEmit, `checkJs` on cleaner.js + verdicts.js only; `test/` and `icons/` are excluded in jsconfig.json). There is no ESLint or other linter.
 
 ## Style

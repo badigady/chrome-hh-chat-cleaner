@@ -23,7 +23,7 @@ jobs:
           node-version: '22'
 
       # Самодельный harness без package.json — файл запускается напрямую
-      # (45 тестов, process.exit(1) на любом FAIL).
+      # (50 тестов, process.exit(1) на любом FAIL).
       - name: Тесты (node test/verdicts.test.js)
         run: node test/verdicts.test.js
 
