@@ -3,7 +3,7 @@
     "what": "Обезличенные выдержки из НАСТОЯЩИХ ответов сервера hh.ru (снято 2026-10-09)",
     "how": "GET https://chatik.hh.ru/chatik/api/chats?filterUnread=false&filterHasTextMessage=false&do_not_track_session_events=false",
     "account": "аккаунт обезличен: числовые id, названия вакансий и компаний заменены на синтетические той же формы. Полный обход 2026-10-09: 915 элементов, из них NEGOTIATION 912, COMMON 2, SUPPORT 1",
-    "note": "Форма и структура ответа скопированы с живого ответа: type, subType, archived: {\"@hidden\": false} (форма 2026-10) и status.archived: true (форма 2026-12, см. 700000006/700000007), closedForApplicants, inboxPossibility, chatWritePossibility. Значения id — ЧИСЛА, как в API: docs/bulk-leave.md:81-83 и :159 (в ответе списка \"id\": 5000000011 без кавычек, в ответе /bulk/leave \"applied\":[5000000008]). Дословной остаётся форма значений. Ключи JSON-объектов при этом всегда строки — это форма JSON, а не форма данных, поэтому ключи словарей resources остаются строковыми и lookup по id работает через приведение строки. Идентификаторы и названия вакансий/компаний заменены на синтетические той же формы, чтобы не публиковать реальные данные аккаунта; правки в тестах касаются только выбора чатов, не данных."
+    "note": "Форма и структура ответа скопированы с живого ответа: type, subType, archived: {\"@hidden\": false} (форма 2026-10) и status.archived: true (форма 2026-12, см. 700000006/700000007), closedForApplicants, inboxPossibility, chatWritePossibility (включая DISABLED, см. 700000008/700000009). Значения id — ЧИСЛА, как в API: docs/bulk-leave.md:81-83 и :159 (в ответе списка \"id\": 5000000011 без кавычек, в ответе /bulk/leave \"applied\":[5000000008]). Дословной остаётся форма значений. Ключи JSON-объектов при этом всегда строки — это форма JSON, а не форма данных, поэтому ключи словарей resources остаются строковыми и lookup по id работает через приведение строки. Идентификаторы и названия вакансий/компаний заменены на синтетические той же формы, чтобы не публиковать реальные данные аккаунта; правки в тестах касаются только выбора чатов, не данных."
   },
 
   "listItems": {
@@ -181,6 +181,38 @@
         "closedForApplicants": false,
         "inboxPossibility": true,
         "chatWritePossibility": "ENABLED_AFTER_INVITATION",
+        "status": {
+          "approved": true,
+          "archived": false,
+          "disabled": false,
+          "hiddenInArchive": false,
+          "moderatePriorityScore": 1,
+          "premoderationStatus": "APPROVED"
+        }
+      },
+      "700000008": {
+        "_note": "СИНТЕТИКА формы 2026-12: chatWritePossibility === \"DISABLED\" — работодатель отключил переписку по вакансии. Форма значения снята с живого ответа 2026-12-07 (69 вакансий из 1311), id и название синтетические; status.archived здесь false, чтобы признак 3 проверялся отдельно от признака 2.",
+        "vacancyId": 700000008,
+        "name": "Должность H",
+        "closedForApplicants": false,
+        "inboxPossibility": false,
+        "chatWritePossibility": "DISABLED",
+        "status": {
+          "approved": true,
+          "archived": false,
+          "disabled": false,
+          "hiddenInArchive": false,
+          "moderatePriorityScore": 1,
+          "premoderationStatus": "APPROVED"
+        }
+      },
+      "700000009": {
+        "_note": "СИНТЕТИКА: незнакомое значение chatWritePossibility — «не уверен», чат не трогаем.",
+        "vacancyId": 700000009,
+        "name": "Должность I",
+        "closedForApplicants": false,
+        "inboxPossibility": true,
+        "chatWritePossibility": "SOMETHING_NEW",
         "status": {
           "approved": true,
           "archived": false,

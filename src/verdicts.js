@@ -29,6 +29,16 @@
  *    ноль точных, поэтому не используется.
  *    Формы значения, отличные от проверенных, дают «не уверен».
  *
+ * 3. ПЕРЕПИСКА ОТКЛЮЧЕНА
+ *    vacancy.chatWritePossibility === "DISABLED" — работодатель отключил
+ *    переписку по вакансии. Живая сверка 2026-12-07: из 1311 вакансий
+ *    значение было только DISABLED (69) или ENABLED_AFTER_INVITATION
+ *    (1242), третьих значений нет. У двух отключённых чатов в шапке
+ *    «Работодатель отключил переписку по данной вакансии», у обычного
+ *    такой плашки нет; chat_data подтвердила
+ *    DISABLED_FOR_APPLICANT_BY_VACANCY_SETTINGS / DISABLED_BY_EMPLOYER.
+ *    Другие значения, включая незнакомые, — «не уверен»: чат не трогаем.
+ *
  * ── Какие элементы списка вообще рассматриваются ───────────────────────
  *
  * Только элементы с type === "NEGOTIATION" — переписка по отклику на
@@ -45,7 +55,7 @@
  * Элемент с неизвестным или отсутствующим type не рассматривается:
  * незнакомое — значит «не уверен».
  *
- * Оба признака лежат прямо в ответе списка чатов. Поэтому расширению
+ * Все три признака лежат прямо в ответе списка чатов. Поэтому расширению
  * нужен ровно один запрос на страницу списка и ни одного запроса сверх
  * этого: никакой детализации по каждому чату оно не делает.
  */
@@ -76,6 +86,8 @@
   var ARCHIVED_KEY = 'archived';
   var ARCHIVED_WRAPPER = '@hidden';
   var VACANCY_STATUS_KEY = 'status';
+  var WRITE_POSSIBILITY_KEY = 'chatWritePossibility';
+  var WRITE_DISABLED = 'DISABLED';
   var LEAVE_OP = 'LEAVE_CHAT';
   var CHAT_TYPE = 'NEGOTIATION';
 
@@ -211,13 +223,40 @@
     return null;
   }
 
+  /* признак 3 — переписка отключена ------------------------------------
+   *
+   * Сигнал живёт в ресурсе вакансии, а не в самом чате: у элемента списка
+   * поля writePossibility нет, у vacancy — chatWritePossibility. Живая
+   * сверка 2026-12-07: из 1311 вакансий только DISABLED (69) и
+   * ENABLED_AFTER_INVITATION (1242). У отключённых чатов шапка говорит
+   * «Работодатель отключил переписку по данной вакансии», у обычного
+   * такой плашки нет. chat_data подтвердила причину: DISABLED_BY_EMPLOYER.
+   *
+   * Точное совпадение со строкой DISABLED: любое другое значение —
+   * «не уверен», чат остаётся.
+   */
+  function writeDisabledReason(item, resources) {
+    var vacs = (resources || {}).vacancies || {};
+    var list = ids(item, 'VACANCY');
+    for (var i = 0; i < list.length; i++) {
+      var v = vacs[list[i]];
+      if (v && typeof v === 'object' &&
+          v[WRITE_POSSIBILITY_KEY] === WRITE_DISABLED) {
+        return 'переписка отключена';
+      }
+    }
+    return null;
+  }
+
   /* признаки, которые видны прямо в ответе списка --------------------- */
   function listReasons(item, resources) {
     var out = [];
     var r1 = refusalReason(item, resources);
     var r2 = archivedReason(item, resources);
+    var r3 = writeDisabledReason(item, resources);
     if (r1) out.push(r1);
     if (r2) out.push(r2);
+    if (r3) out.push(r3);
     return out;
   }
 

@@ -329,6 +329,45 @@ test('buildChats: чат с status.archived получает признак и �
   assert.strictEqual(chats[0].canLeave, true);
 });
 
+/* ── признак 3: переписка отключена (2026-12) ────────────────────────── */
+
+console.log('\nпризнак 3 — переписка отключена');
+
+test('chatWritePossibility === "DISABLED" ловит отключённую переписку', () => {
+  // Живая сверка 2026-12-07: 69 вакансий из 1311; в шапке чата
+  // «Работодатель отключил переписку по данной вакансии».
+  assert.deepStrictEqual(
+    V.listReasons(itemWithVacancies(['700000008']), FX.resources),
+    ['переписка отключена']);
+});
+
+test('ENABLED_AFTER_INVITATION — переписка есть, чат не трогаем', () => {
+  assert.deepStrictEqual(
+    V.listReasons(itemWithVacancies(['700000007']), FX.resources), []);
+});
+
+test('незнакомое значение chatWritePossibility — «не уверен»', () => {
+  assert.deepStrictEqual(
+    V.listReasons(itemWithVacancies(['700000009']), FX.resources), []);
+});
+
+test('архив и отключённая переписка дают оба признака', () => {
+  const reasons = V.listReasons(itemWithVacancies(['700000006', '700000008']), FX.resources);
+  assert.deepStrictEqual(reasons.sort(), ['вакансия в архиве', 'переписка отключена']);
+});
+
+test('buildChats: отключённая переписка даёт признак и допускает покидание', () => {
+  const item = {
+    id: 5000000009, type: 'NEGOTIATION', currentParticipantId: 10000001,
+    resources: { NEGOTIATION_TOPIC: [6000000003], VACANCY: [700000008] },
+    operations: { allowed: ['LEAVE_CHAT'] },
+  };
+  const chats = V.buildChats([item], FX.resources, {});
+  assert.strictEqual(chats.length, 1);
+  assert.deepStrictEqual(chats[0].reasons, ['переписка отключена']);
+  assert.strictEqual(chats[0].canLeave, true);
+});
+
 /* ── VRD-02: мусорный id не должен доходить до POST ──────────────────── */
 
 function negotiation(extra) {
