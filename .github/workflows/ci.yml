@@ -27,9 +27,10 @@ jobs:
       - name: Тесты (node test/verdicts.test.js)
         run: node test/verdicts.test.js
 
-      # Пин = локальный tsc 7.0.2; тег typescript@7.0.2 проверен в npm
-      # (npm view typescript@7.0.2 version → 7.0.2,
-      # npx -y typescript@7.0.2 tsc --version → 7.0.2).
+      # Пин = локальный tsc 7.0.2; тег typescript@7.0.2 проверен в npm.
+      # Аргументы после `--` обязательны: без них npx съедает `-p` как
+      # свой флаг, и tsc падает с TS5042 («project cannot be mixed with
+      # source files») — так CI и краснел на f3c06b6.
       # Если тег когда-нибудь исчезнет — заменить на typescript@latest.
       - name: Проверка типов (tsc -p jsconfig.json)
-        run: npx -y typescript@7.0.2 tsc -p jsconfig.json
+        run: npx -y --package typescript@7.0.2 -- tsc -p jsconfig.json
